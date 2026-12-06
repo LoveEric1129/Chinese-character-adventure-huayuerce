@@ -1403,7 +1403,7 @@ body{
 <body>
 <div id="app"></div>
 <div id="fx"></div>
-<script>const BUILD = "10-30 13:20";
+<script>const BUILD = "11-01 10:07";
 /* ===== 00-edition.js ===== */
 const EDITION = {
   id: "mz2-from6",
@@ -2540,7 +2540,7 @@ const STORY_PY = {
   园:'yuán', 蛋:'dàn', 她:'tā', 急:'jí', 处:'chù', 第:'dì', 摇:'yáo',
   往:'wǎng', 唱:'chàng', 村:'cūn', 可:'kě', 十:'shí', 二:'èr', 穿:'chuān', 衣:'yī',
   号:'hào', 初:'chū', 套:'tào', 明:'míng', 三:'sān', 算:'suàn', 枝:'zhī', 刚:'gāng',
-  敢:'gǎn', 狗:'gǒu', 汪:'wāng', 推:'tuī', 功:'gōng', 因:'yīn', 挡:'dǎng',
+  敢:'gǎn', 狗:'gǒu', 汪:'wāng', 推:'tuī', 功:'gōng', 因:'yīn', 挡:'dǎng', 九:'jiǔ', 饼:'bǐng', 呀:'ya',
   烫:'tàng', 睡:'shuì', 办:'bàn', 层:'céng', 屋:'wū', 法:'fǎ', 楼:'lóu', 奶:'nǎi', 塘:'táng', 虎:'hǔ', 东:'dōng', 西:'xī', 匹:'pǐ', 变:'biàn', 女:'nǚ', 八:'bā', 刀:'dāo', 记:'jì', 代:'dài', 传:'chuán', 始:'shǐ', 造:'zào'
 };
 
@@ -4376,6 +4376,8 @@ const Say = {
       Baked at a teaching pace; the tone knobs the rest of the game asks for
       become playbackRate, so 汉字 still comes out slower than 表扬 does. */
   playClip(job, done){
+    // 含「还」的旧录音可能读成 huán；改由统一读 hái 的语音合成处理。
+    if (job.text.includes('还')) return false;
     const src = VOICE_PACK[job.text];
     if (!src) return false;
     try{
@@ -4616,6 +4618,18 @@ const Say = {
        「神么」反而把词读坏了。所以挨着「么」的放过，落单的（「什么的什」
        「只敲什么的什」「哪个是什么的什？」）才换。 */
     t = t.replace(/什(?!么)/g, '神');
+    // 仅改变送入语音合成器的文字；页面仍显示「还」。
+    // 用同音且读音明确的「孩」保证所有「还」都发 hái，不发 huán。
+    t = t.replace(/还/g, '孩');
+
+    /* 儿: 单独点名的那个「儿」（「儿子的儿」「只敲儿子的儿」）。引擎把「的儿」
+       当成儿化韵，并进「的」里念成 der —— 最后那个 ér 根本没念出来，录音
+       比同样长的句子短了将近半秒。而 只有 ér 一个音，也不会被儿化。
+
+       只换【句末 / 标点前、紧跟在「的」后面】的那个：词里的 儿（女儿、儿子、
+       一会儿）照常，那些本来就读对。单独一个「儿」字也换。 */
+    t = t.replace(/的儿(?=$|[，。！？、；：,.!?\s」”"）)])/g, '的而');
+    if (t === '儿') t = '而';
     return t;
   },
 
@@ -4636,6 +4650,8 @@ const Say = {
   },
 
   char(ch){
+    // 单字「还」也必须绕过旧录音，否则可能再次听到 huán。
+    if (ch === '还'){ this.speak(this.inWord(ch), this.TONE.char); return; }
     const url = AUDIO_URLS[ch] || (Data.char(ch) && Data.char(ch).audioUrl);
     if (url){ try{ new Audio(url).play(); return; }catch(e){} }
     this.speak(this.inWord(ch), this.TONE.char);
@@ -7583,8 +7599,16 @@ const PvzMini = {
      认字决定「能不能扔」，瞄准决定「扔得中不中」—— 两件事分开，认对了字还
      要自己看清僵尸在哪一行。原来滚哪一行是随机的，孩子认对了也可能空滚一
      趟，那一下的成就感就被掷骰子拿走了。 */
-  bowling(pool){
+  /** opts（都可不给）: {title, onlyPool, onDone, onQuit}
+
+      和打地鼠一样：不给就是「更多玩法」里那个小游戏，自己弹结算、退回小游戏
+      地图；给了 onDone / onQuit 就是闯关路线上的一关。onlyPool 是闯关用的：
+      坚果上只写这一课的字 —— 连「形近字」也不从别的课借，借来的字孩子
+      没学过，那一题就不是在考这一课了。 */
+  bowling(pool, opts){
+    opts = opts || {};
     const ROWS = 4;
+    let right = 0, wrong = 0;      // 拿对 / 拿错，闯关结算要用
     let running = true, loop = null, score = 0, sent = 0, gone = 0;
     /* 僵尸总数会因为"还有字没练到"而往后延，所以它是变量不是常量 */
     let total = Math.max(14, pool.length * 3);
@@ -7609,7 +7633,7 @@ const PvzMini = {
       return deck.shift();
     }
 
-    const scr = UI.screen({sky:'sky-day', title:'🎳 坚果保龄球', onBack:quit, scenery:false});
+    const scr = UI.screen({sky:'sky-day', title:opts.title || '🎳 坚果保龄球', onBack:quit, scenery:false});
     /* 整块背景就是草地 —— 原来上半截是天蓝色，跟一片绿草坪拼在一起，
        像两张图硬接上的。 */
     scr.querySelector('.sky').style.background =
@@ -7662,10 +7686,12 @@ const PvzMini = {
       Say.char(target);
       /* 三选一太好蒙了 —— 四个里挑一个，蒙中的概率从 33% 掉到 25%，
          而且多一个字要读。字不够的时候 distractors 自己会少给。 */
-      const opts = shuffle([target, ...Memory.distractors(target, pool, 3)]);
+      let others = Memory.distractors(target, pool, opts.onlyPool ? pool.length : 3);
+      if (opts.onlyPool) others = others.filter(c => pool.indexOf(c) >= 0).slice(0, 3);
+      const choices = shuffle([target, ...others]);
       rack.innerHTML = '';
       tip.textContent = '把坚果拖到有僵尸的那一行';
-      nuts = opts.map(ch => {
+      nuts = choices.map(ch => {
         const b = el('button', {class:'nut'},
           el('span', {class:'ne', html:Art.plant('wallnut')}), el('span', {class:'nc'}, ch));
         b.addEventListener('pointerdown', e => pick(ch, b, e));
@@ -7686,6 +7712,7 @@ const PvzMini = {
       if (!running || rack.dataset.lock || carry) return;
       if (ch !== target){
         rack.dataset.lock = '1';
+        wrong++;
         Memory.score(target, 'tell', false, {chose:ch});
         btn.classList.add('bad'); Sfx.soft();
         UI.toast({emoji:'🤔', text:`那个是「${ch}」`, sub:`要找的是「${target}」`, ms:1000});
@@ -7759,6 +7786,7 @@ const PvzMini = {
       /* 认对了才走到这儿，记一次对 —— 瞄得准不准不算进识字成绩，
          那是手上的功夫，不是认字的功夫。 */
       Memory.score(target, 'tell', true);
+      right++;
       practised.add(target);
       if (dexCell[target]) dexCell[target].classList.add('got');
       btn.classList.add('good'); Sfx.pop();
@@ -7846,11 +7874,14 @@ const PvzMini = {
       running = false; if (loop) loop.stop(); unhook();
       UI.confetti(40);
       Store.award({stars:Math.min(4, Math.floor(score / 40)), coins:score, xp:Math.floor(score / 3)});
+      if (opts.onDone) return opts.onDone({game:'bowling', chars:pool,
+                                           correct:right, total:right + wrong});
       PvzMini.report('🎳', '保龄球结束！',
         `得分 ${score}　·　这一课的 ${pool.length} 个字都练过了`,
         () => PvzMini.bowling(pool));
     }
     function quit(){ running = false; if (loop) loop.stop(); unhook();
+                     if (opts.onQuit) return opts.onQuit();
                      Music.play('menu'); Screens.pvzMap(); }
 
     Music.play('mini');
@@ -9687,9 +9718,22 @@ const GameReview = {
     const u = Data.unit(unitId);
     if (!u) return [];
     const older = [];
+    /* 「从第六课教起」那一版每半课都温故，复习的是【这半课之前】学过的
+       所有字 —— 第八课（下）就复习六上、六下、七上、七下、八上。按课本里
+       的先后算，不按课号：同一课的上半也算「之前」。 */
+    const book = (Data.world(u.world) || {}).units || [];
+    const here = book.indexOf(unitId);
     (Data.worlds() || []).forEach(w => (w.units || []).forEach(id => {
       const v = Data.unit(id);
-      if (!v || v.world !== u.world || v.n >= u.n) return;    // 只要课号更小的
+      if (!v || v.world !== u.world) return;
+      if (EDITION.from ? !(book.indexOf(id) >= 0 && book.indexOf(id) < here)
+                       : v.n >= u.n) return;                   // 只要更早学的
+      /* 只往回看两课（再加上本课的上半）。一路累积到第十课下就是 53 个字，
+         一关四分钟；温故要的是「快忘的那几课」，不是把一学期从头敲一遍。 */
+      if (EDITION.from && v.n < u.n - 2) return;
+      /* 「从第六课教起」那一版：第一到第五课这学期没学，不算旧字。老师在家长
+         面板里放出来了的那几课照算 —— 放出来就是教过了。 */
+      if (Data.isBeforeStart(id) && Data.isLocked(id)) return;
       (v.chars || []).forEach(c => { if (Data.char(c) && older.indexOf(c) < 0) older.push(c); });
     }));
     if (!older.length) return [];
@@ -9703,10 +9747,12 @@ const GameReview = {
   },
 
   available(chars, unitId){
-    /* 这学期从第 N 课教起的那一版：前面几课在课表里是灰的，根本没学过，
-       「温故」就无故可温 —— 这一关不出现。 */
-    if (EDITION.from) return false;
-    if (!this.isLessonStart(unitId)) return false;
+    /* 「从第六课教起」那一版：第六课是这学期的第一课，前面几课没学过，
+       无故可温，所以第六课没有这一关；从第七课起复习第六课以后学过的字
+       （pool 里已经把没学的课去掉了，下面「至少四个字」那一条管住第六课）。 */
+    /* 那一版每半课都有（第六课上没有旧字，「至少四个字」会把它挡掉）；
+       整本书那一版还是只在一课之始出现。 */
+    if (!EDITION.from && !this.isLessonStart(unitId)) return false;
     return this.pool(chars, unitId).length >= 4;
   },
 
@@ -9719,10 +9765,46 @@ const GameReview = {
     PvzMini.whack(pool, {
       title:'🔨 温故 · 敲一敲上一课的字',
       cover:true,
-      rounds:2,                      // 每个字至少敲两遍，中间隔着别的字
-      secs:Math.max(90, pool.length * 2 * 7),
+      /* 每个字敲一遍就够了。原来是两遍：到第四课时前面三课一共 36 个字，
+         两遍就是 72 次，一关要六分钟，课还没开始孩子先累了。敲错过的字
+         最后还会补一轮，所以没记牢的照样会再见一次。 */
+      rounds:1,
+      secs:Math.max(90, pool.length * 7),
       onDone:res => ctx.onDone({game:'review', chars:pool,
                                 correct:res.correct, total:res.total}),
+      onQuit:ctx.onQuit,
+    });
+  },
+};
+/* ===== 2a-game-bowling.js ===== */
+/* =============================================================================
+   🎳 坚果保龄球 —— 从第四课（上）起，闯关路线上的一关
+   ========================================================================== */
+
+/* 原来只在「更多玩法 → 植物大战僵尸」里，孩子得自己找进去。从第四课起放进
+   每一课的闯关路线：听到一个字，先从四颗坚果里认出它，认对了才拿得起来，
+   再自己挑一行有僵尸的草坪滚出去。
+
+   只用【本课】的字：题目是这一课的字，另外三颗坚果也是这一课的字。小游戏
+   那一版发的是「认识的字」，混着前几课；闯关考的是这一课，所以收窄。
+   本课的字全部发到一遍才收摊（发牌制，见 PvzMini.bowling）。 */
+const GameBowling = {
+  id:'bowling', name:'坚果保龄球', icon:'🎳', color:'b-gold',
+  blurb:'认出这一课的字，把坚果滚出去',
+
+  /** 第四课（上）起才有；四颗坚果都得是本课的字，所以本课至少四个字。 */
+  available(chars, unitId){
+    const u = unitId && Data.unit(unitId);
+    if (!u || !(u.n >= 4)) return false;
+    return Data.unitChars(unitId).filter(c => Data.char(c)).length >= 4;
+  },
+
+  start(ctx){
+    const pool = Data.unitChars(ctx.unitId).filter(c => Data.char(c));
+    PvzMini.bowling(pool, {
+      title:'🎳 坚果保龄球',
+      onlyPool:true,
+      onDone:ctx.onDone,
       onQuit:ctx.onQuit,
     });
   },
@@ -9742,11 +9824,12 @@ const GameReview = {
    前面所有的帮助都撤掉，考的才是他自己记住了多少。 */
 const GAMES = [GameReview, GameOrigin, GameMonster, GamePolish, GameFactory, GameRepair,
                GameMatch, GamePinyin, GameContext, GameSpeed, GameWrite,
-               GameRead, GameBattle, GameDictate];
+               GameRead, GameBowling, GameBattle, GameDictate];
 const STAGE_NOTE = {
   review:'先敲一遍旧字', origin:'认识它', monster:'认出它', polish:'擦出来认', factory:'拆开看',
   repair:'补好它', match:'换个方式想起它', context:'用起来', speed:'一眼认出',
-  pinyin:'读出它的音', write:'动手写一写', read:'在故事里读到它', battle:'用它打僵尸',
+  pinyin:'读出它的音', write:'动手写一写', read:'在故事里读到它',
+  bowling:'认准了再滚出去', battle:'用它打僵尸',
   dictate:'不看范字写出来',
 };
 /* Extra practice = games that are NOT stages of the route.
